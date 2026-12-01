@@ -69,9 +69,10 @@ confirm() {
 }
 
 confirm_restart() {
-    confirm "Restart the ${1} service" "y"
+    local svc="${1:-s-ui}"
+    confirm "Restart the ${svc} service" "y"
     if [[ $? == 0 ]]; then
-        restart
+        restart "${svc}"
     else
         show_menu
     fi
@@ -287,7 +288,7 @@ stop() {
     else
         svc_stop $1
         sleep 2
-        check_status
+        check_status $1
         if [[ $? == 1 ]]; then
             LOGI "${1} stopped successfully"
         else
@@ -301,13 +302,23 @@ stop() {
 }
 
 restart() {
-    svc_restart $1
-    sleep 2
-    check_status $1
-    if [[ $? == 0 ]]; then
-        LOGI "${1} Restarted successfully"
+    local svc="${1:-s-ui}"
+    svc_restart "${svc}"
+    # Poll for up to ten seconds: a single check at two seconds cries
+    # failure on services that are merely slow to come up.
+    local ok=1
+    for _ in 1 2 3 4 5; do
+        sleep 2
+        check_status "${svc}"
+        if [[ $? == 0 ]]; then
+            ok=0
+            break
+        fi
+    done
+    if [[ $ok == 0 ]]; then
+        LOGI "${svc} Restarted successfully"
     else
-        LOGE "Failed to restart ${1}, Probably because it takes longer than two seconds to start, Please check the log information later"
+        LOGE "Failed to restart ${svc} after 10 seconds, Please check the log information later"
     fi
     if [[ $# == 1 ]]; then
         before_show_menu
