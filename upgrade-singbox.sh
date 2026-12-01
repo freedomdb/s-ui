@@ -21,8 +21,9 @@
 #   DRY_RUN=1  只下载+验包+报告，不换二进制、不动服务
 #
 # 安全：换二进制前自动备份 sui.bak-<时间戳>；新版起不来自动回滚。
-# 需求：curl、tar、sha256sum、strings（binutils），都是系统常备件，
-# 不再需要 git / go。
+# 需求：curl、tar、sha256sum、grep，都是系统常备件，不再需要 git / go。
+# （读二进制内嵌版本用 grep 直扫，不用 strings——精简系统上没装 binutils，
+# 2026-12-02 在 Sin-01 实测过。）
 #
 # 注意：目标版本若还没在仓库里编过（没有 core-v<版本> 这个 Release），
 # 下载会 404 —— 先去仓库 Actions 里跑一次 Build core-only release。
@@ -40,7 +41,7 @@ logw() { echo -e "${yellow}[WARN]${plain} $*"; }
 loge() { echo -e "${red}[ERR ]${plain} $*" >&2; }
 
 [[ $EUID -eq 0 ]] || { loge "要 root 运行"; exit 1; }
-for c in curl tar sha256sum strings; do
+for c in curl tar sha256sum grep; do
     command -v "$c" >/dev/null 2>&1 || { loge "缺命令：$c"; exit 1; }
 done
 [[ -x "$SUI_DIR/sui" ]] || { loge "没找到 $SUI_DIR/sui，s-ui 没装？"; exit 1; }
@@ -58,8 +59,13 @@ platform() {
     esac
 }
 
-embedded_sb_version() { # 读二进制里编进去的 sing-box 版本（Go build info 是 tab 分隔的 dep 行）
-    strings -n 8 "$1" 2>/dev/null | awk -F'\t' -v m="$SB_MODULE" '$1=="dep" && $2==m {print $3; exit}'
+embedded_sb_version() { # 读二进制里编进去的 sing-box 版本（Go build info 是 tab 分隔的 dep 行，明文存着，grep 直扫即可）
+    local v
+    v="$(grep -a -o -P "dep\t${SB_MODULE}\t\\Kv[^\\t]+" "$1" 2>/dev/null | head -n1 || true)"
+    if [[ -z "$v" ]] && command -v strings >/dev/null 2>&1; then
+        v="$(strings -n 8 "$1" 2>/dev/null | awk -F'\t' -v m="$SB_MODULE" '$1=="dep" && $2==m {print $3; exit}')"
+    fi
+    printf '%s' "$v"
 }
 
 OLD_VER="$(embedded_sb_version "$SUI_DIR/sui" || true)"
