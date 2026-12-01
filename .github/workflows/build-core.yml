@@ -20,6 +20,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   bump-and-tag:
@@ -88,4 +89,17 @@ jobs:
           fi
           git tag "core-v${{ steps.target.outputs.version }}"
           git push origin "core-v${{ steps.target.outputs.version }}"
-          echo "Tagged core-v${{ steps.target.outputs.version }} — the Release workflow now builds it."
+          echo "Tagged core-v${{ steps.target.outputs.version }}."
+
+      # A tag pushed with the workflow token does not trigger other
+      # workflows (GitHub's recursion guard), so knock on the Release
+      # workflow's door directly. Its publish job accepts a dispatch on a
+      # core-v* tag ref.
+      - name: Dispatch the Release workflow on the new tag
+        if: steps.target.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh workflow run release.yml --ref "core-v${{ steps.target.outputs.version }}"
+          echo "Release workflow dispatched on core-v${{ steps.target.outputs.version }}."
