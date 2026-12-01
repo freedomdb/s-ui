@@ -70,8 +70,10 @@ Full documentation lives in the [Wiki](https://github.com/alireza0/s-ui/wiki):
 
 **Install from this fork:**
 ```sh
-bash <(curl -Ls https://raw.githubusercontent.com/freedomdb/s-ui/main/install.sh)
+bash <(curl -Ls https://raw.githubusercontent.com/freedomdb/s-ui/main/install.sh) core-v1.14.7
 ```
+
+The version argument pins the release to install (panel v1.6.9 with sing-box core v1.14.7, including the core-only upgrade script) and skips the installer's GitHub API version lookup, which is rate-limited per IP. To install a different release, replace it with that release's tag.
 
 Install from the source repository (alireza0/s-ui):
 ```sh
@@ -83,7 +85,7 @@ bash <(curl -Ls https://raw.githubusercontent.com/alireza0/s-ui/master/install.s
 The installer is available in the same six languages as the panel: `en` (default), `fa`, `ru`, `vi`, `zhcn`, `zhtw`. Choose one with the `SUI_LANG` environment variable (when unset, your system `$LANG` is used as a hint):
 
 ```sh
-SUI_LANG=fa bash <(curl -Ls https://raw.githubusercontent.com/freedomdb/s-ui/main/install.sh)
+SUI_LANG=fa bash <(curl -Ls https://raw.githubusercontent.com/freedomdb/s-ui/main/install.sh) core-v1.14.7
 ```
 
 Install from the source repository (alireza0/s-ui):
@@ -96,7 +98,7 @@ Alpine uses `apk` and OpenRC instead of `apt`/systemd. The install script detect
 
 ```sh
 apk add bash
-bash <(curl -Ls https://raw.githubusercontent.com/freedomdb/s-ui/main/install.sh)
+bash <(curl -Ls https://raw.githubusercontent.com/freedomdb/s-ui/main/install.sh) core-v1.14.7
 ```
 
 Install from the source repository (alireza0/s-ui):
