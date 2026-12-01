@@ -86,12 +86,23 @@ The installer is available in the same six languages as the panel: `en` (default
 SUI_LANG=fa bash <(curl -Ls https://raw.githubusercontent.com/freedomdb/s-ui/main/install.sh)
 ```
 
+Install from the source repository (alireza0/s-ui):
+```sh
+SUI_LANG=fa bash <(curl -Ls https://raw.githubusercontent.com/alireza0/s-ui/master/install.sh)
+```
+
 ### Alpine Linux
 Alpine uses `apk` and OpenRC instead of `apt`/systemd. The install script detects Alpine automatically and sets up an OpenRC service. Since Alpine has no `bash` by default, install it first:
 
 ```sh
 apk add bash
 bash <(curl -Ls https://raw.githubusercontent.com/freedomdb/s-ui/main/install.sh)
+```
+
+Install from the source repository (alireza0/s-ui):
+```sh
+apk add bash
+bash <(curl -Ls https://raw.githubusercontent.com/alireza0/s-ui/master/install.sh)
 ```
 
 Manage the service with OpenRC: `rc-service s-ui start|stop|restart` and `rc-update add s-ui default`.
@@ -101,6 +112,8 @@ Manage the service with OpenRC: `rc-service s-ui start|stop|restart` and `rc-upd
 2. Extract the ZIP file
 3. Run `install-windows.bat` as Administrator
 4. Follow the installation wizard
+
+Source repository (alireza0/s-ui): download the Windows release from [GitHub Releases](https://github.com/alireza0/s-ui/releases/latest) and follow the same steps.
 
 ### Build from source
 
@@ -124,6 +137,8 @@ This builds the frontend and the backend and produces the `sui` binary in the re
 6. Enable autostart and start S-UI service using `systemctl enable s-ui --now`
 7. Start sing-box service using `systemctl enable sing-box --now`
 
+Source repository (alireza0/s-ui): use its packages from [GitHub Releases](https://github.com/alireza0/s-ui/releases/latest) and `s-ui.sh` from [https://raw.githubusercontent.com/alireza0/s-ui/master/s-ui.sh](https://raw.githubusercontent.com/alireza0/s-ui/master/s-ui.sh) instead.
+
 ### Windows
 1. Get the latest Windows version from GitHub: [https://github.com/freedomdb/s-ui/releases/latest](https://github.com/freedomdb/s-ui/releases/latest)
 2. Download the appropriate Windows package (e.g., `s-ui-windows-amd64.zip`)
@@ -131,6 +146,8 @@ This builds the frontend and the backend and produces the `sui` binary in the re
 4. Run `install-windows.bat` as Administrator
 5. Follow the installation wizard
 6. Access the panel at http://localhost:2095/app
+
+Source repository (alireza0/s-ui): get the Windows package from [GitHub Releases](https://github.com/alireza0/s-ui/releases/latest) instead.
 
 ## Uninstall S-UI
 
