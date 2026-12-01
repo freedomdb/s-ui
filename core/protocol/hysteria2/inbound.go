@@ -10,10 +10,12 @@ import (
 	"os"
 	"time"
 
+	"github.com/alireza0/s-ui/core/quicgrace"
 	"github.com/alireza0/s-ui/core/usersession"
 
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/adapter/inbound"
+	"github.com/sagernet/sing-box/common/dialer"
 	"github.com/sagernet/sing-box/common/listener"
 	"github.com/sagernet/sing-box/common/tls"
 	C "github.com/sagernet/sing-box/constant"
@@ -32,6 +34,13 @@ import (
 	"github.com/sagernet/sing/service/filemanager"
 )
 
+// The gecko packet sizes hysteria2.NewService falls back to; sing-quic keeps
+// them unexported.
+const (
+	hysteria2GeckoDefaultMinPacketSize = 512
+	hysteria2GeckoDefaultMaxPacketSize = 1200
+)
+
 func RegisterInbound(registry *inbound.Registry) {
 	inbound.Register[option.Hysteria2InboundOptions](registry, C.TypeHysteria2, NewInbound)
 }
@@ -43,11 +52,12 @@ type Inbound struct {
 	listener  *listener.Listener
 	tlsConfig tls.ServerConfig
 	service   *hysteria2.Service[string]
+	realm     *realm.Server
 	sessions  *usersession.Registry
+	quic      *quicgrace.Sessions
 }
 
 func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.Hysteria2InboundOptions) (adapter.Inbound, error) {
-	options.UDPFragmentDefault = true
 	if options.TLS == nil || !options.TLS.Enabled {
 		return nil, C.ErrTLSRequired
 	}
@@ -125,6 +135,7 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 			Listen:  options.ListenOptions,
 		}),
 		tlsConfig: tlsConfig,
+		quic:      quicgrace.NewSessions(),
 	}
 	var udpTimeout time.Duration
 	if options.UDPTimeout != 0 {
@@ -143,11 +154,15 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 				return nil, E.New("realm.ip_version 4 conflicts with listen address ", listenAddr)
 			}
 		}
-		queryOptions, err := adapter.DNSQueryOptionsFrom(ctx, options.Realm.STUNDomainResolver)
-		if err != nil {
-			return nil, err
+		var queryOptions adapter.DNSQueryOptions
+		if options.Realm.STUNServersIsDomain() {
+			queryOptions, err = dialer.NewDNSQueryOptions(ctx, options.Realm.STUNDomainResolver, true)
+			if err != nil {
+				return nil, E.Cause(err, "create realm STUN domain resolver")
+			}
 		}
-		httpClientTransport, err := service.FromContext[adapter.HTTPClientManager](ctx).ResolveTransport(ctx, logger, common.PtrValueOrDefault(options.Realm.HTTPClient))
+		var httpClientTransport adapter.HTTPTransport
+		httpClientTransport, err = service.FromContext[adapter.HTTPClientManager](ctx).ResolveTransport(ctx, logger, common.PtrValueOrDefault(options.Realm.HTTPClient))
 		if err != nil {
 			return nil, E.Cause(err, "create realm http client")
 		}
@@ -177,6 +192,37 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 				Lifetime: time.Duration(options.Realm.PortMapping.Lifetime),
 			}
 		}
+		// The inbound runs the realm server itself, not the service: the
+		// service would hand its packet interceptor to qtls.ListenWithOptions,
+		// which drops it once quicgrace takes over listening.
+		inbound.realm, err = realm.NewServer(*realmOptions)
+		if err != nil {
+			return nil, E.Cause(err, "create realm server")
+		}
+	}
+	graceOptions := quicgrace.Options{Sessions: inbound.quic}
+	switch {
+	case geckoPassword != "":
+		if geckoMinPacketSize == 0 {
+			geckoMinPacketSize = hysteria2GeckoDefaultMinPacketSize
+		}
+		if geckoMaxPacketSize == 0 {
+			geckoMaxPacketSize = hysteria2GeckoDefaultMaxPacketSize
+		}
+		graceOptions.PacketCodec = hysteria2.NewGeckoCodec([]byte(geckoPassword), geckoMinPacketSize, geckoMaxPacketSize)
+	case salamanderPassword != "":
+		graceOptions.PacketCodec = hysteria2.NewSalamanderCodec([]byte(salamanderPassword))
+	}
+	graceOptions.DisableVersionNegotiationPackets = graceOptions.PacketCodec != nil
+	graceOptions.StatelessReset = graceOptions.PacketCodec == nil
+	if inbound.realm != nil {
+		graceOptions.Intercept = func(conn net.PacketConn) (func(b []byte, addr net.Addr) bool, error) {
+			punchConn, err := inbound.realm.Start(ctx, conn)
+			if err != nil {
+				return nil, E.Cause(err, "start realm server")
+			}
+			return punchConn.InterceptPacket, nil
+		}
 	}
 	hysteriaService, err := hysteria2.NewService[string](hysteria2.ServiceOptions{
 		Context:            ctx,
@@ -188,7 +234,12 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 		GeckoPassword:      geckoPassword,
 		GeckoMinPacketSize: geckoMinPacketSize,
 		GeckoMaxPacketSize: geckoMaxPacketSize,
-		TLSConfig:          tlsConfig,
+		// quicgrace: closing the inbound sends its clients a CONNECTION_CLOSE
+		// instead of leaving them to a 30-second idle timeout, and gives the
+		// session registry a handle to close one client's session. Its
+		// options are the ones the service itself would listen with
+		// (hysteria2.Service.Start).
+		TLSConfig: quicgrace.Wrap(tlsConfig, graceOptions),
 		QUICOptions: qtls.QUICOptions{
 			IdleTimeout:             options.IdleTimeout.Build(),
 			KeepAlivePeriod:         options.KeepAlivePeriod.Build(),
@@ -203,7 +254,6 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
 		Handler:               inbound,
 		MasqueradeHandler:     masqueradeHandler,
 		BBRProfile:            options.BBRProfile,
-		RealmOptions:          realmOptions,
 	})
 	if err != nil {
 		return nil, err
@@ -239,6 +289,7 @@ func (h *Inbound) NewConnectionEx(ctx context.Context, conn net.Conn, source M.S
 	if userName, _ := auth.UserFromContext[string](ctx); userName != "" {
 		metadata.User = userName
 		h.sessions.Bind(userName, source.String())
+		h.sessions.Track(source.String(), h.quic.Closer(source.String()))
 		h.logger.InfoContext(ctx, "[", userName, "] inbound connection to ", metadata.Destination)
 	} else {
 		h.logger.InfoContext(ctx, "inbound connection to ", metadata.Destination)
@@ -265,6 +316,7 @@ func (h *Inbound) NewPacketConnectionEx(ctx context.Context, conn N.PacketConn, 
 	if userName, _ := auth.UserFromContext[string](ctx); userName != "" {
 		metadata.User = userName
 		h.sessions.Bind(userName, source.String())
+		h.sessions.Track(source.String(), h.quic.Closer(source.String()))
 		h.logger.InfoContext(ctx, "[", userName, "] inbound packet connection to ", metadata.Destination)
 	} else {
 		h.logger.InfoContext(ctx, "inbound packet connection to ", metadata.Destination)
@@ -272,7 +324,7 @@ func (h *Inbound) NewPacketConnectionEx(ctx context.Context, conn N.PacketConn, 
 	h.router.RoutePacketConnectionEx(ctx, conn, metadata, onClose)
 }
 
-func (h *Inbound) Start(stage adapter.StartStage) error {
+func (h *Inbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 	if stage != adapter.StartStateStart {
 		return nil
 	}
@@ -281,22 +333,28 @@ func (h *Inbound) Start(stage adapter.StartStage) error {
 		if err != nil {
 			return err
 		}
+		scope.Add(h.tlsConfig.Close)
 	}
 	packetConn, err := h.listener.ListenUDP()
 	if err != nil {
 		return err
 	}
-	return h.service.Start(packetConn)
+	scope.Add(h.listener.Close)
+	if h.realm != nil {
+		// Added before the service starts it: Close on a server that never
+		// started is a no-op, and a failed listen still deregisters it.
+		scope.Add(h.realm.Close)
+	}
+	err = h.service.Start(packetConn)
+	if err != nil {
+		return err
+	}
+	scope.Add(h.service.Close)
+	return nil
 }
 
 func (h *Inbound) InterfaceUpdated(ctx context.Context) {
-	h.service.Reset()
-}
-
-func (h *Inbound) Close() error {
-	return common.Close(
-		h.listener,
-		h.tlsConfig,
-		common.PtrOrNil(h.service),
-	)
+	if h.realm != nil {
+		h.realm.Reset()
+	}
 }
