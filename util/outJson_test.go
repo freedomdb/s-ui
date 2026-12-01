@@ -306,6 +306,7 @@ func TestFillOutJsonKeepsAlpnForOtherProtocols(t *testing.T) {
 		t.Errorf("alpn should be kept for trojan, got %v", tls)
 	}
 }
+
 // pq_signature_schemes_enabled and dynamic_record_sizing_disabled were removed
 // in sing-box 1.13.0: a client config carrying them fails to start on 1.14.x
 // ("legacy ECH options are deprecated in sing-box 1.12.0 and removed in
