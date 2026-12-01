@@ -1,0 +1,91 @@
+name: Build core-only release
+
+# Produces a "core-only" release: the panel code is untouched, only the
+# sing-box version pinned in go.mod moves. This job bumps the pin, sanity
+# builds the packages that talk to sing-box, commits the bump to main and
+# tags the commit core-v<sing-box version>. The tag push runs the normal
+# Release workflow, so the binaries in a core-v* release come from the exact
+# same recipe (frontend, cronet toolchains, every platform, SHA256SUMS) as a
+# panel release. upgrade-singbox.sh on an installed box downloads the tarball
+# from that release and swaps just the sui binary — no Go toolchain needed
+# on the box itself.
+
+on:
+  workflow_dispatch:
+    inputs:
+      singbox_version:
+        description: "sing-box version, e.g. 1.14.7 (blank = latest stable)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  bump-and-tag:
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          cache: false
+          go-version-file: go.mod
+
+      - name: Resolve target sing-box version
+        id: target
+        run: |
+          set -euo pipefail
+          TARGET="${{ inputs.singbox_version }}"
+          if [ -z "$TARGET" ]; then
+            # The module proxy has no rate limit; the GitHub API does.
+            TARGET=$(curl -fsSL "https://proxy.golang.org/github.com/sagernet/sing-box/@latest" \
+              | grep -oE '"Version": ?"v[^"]+"' | head -n1 | sed -E 's/.*"v([^"]+)".*/\1/')
+          fi
+          TARGET="${TARGET#v}"
+          [ -n "$TARGET" ] || { echo "could not resolve a sing-box version" >&2; exit 1; }
+          echo "sing-box target: v$TARGET"
+          echo "version=$TARGET" >> "$GITHUB_OUTPUT"
+          if git ls-remote --tags origin "refs/tags/core-v$TARGET" | grep -q .; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "core-v$TARGET is already built; nothing to do."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Bump sing-box in go.mod
+        if: steps.target.outputs.exists == 'false'
+        run: |
+          set -euo pipefail
+          go get "github.com/sagernet/sing-box@v${{ steps.target.outputs.version }}"
+          go mod tidy
+
+      # The packages that consume the sing-box API are where a version bump
+      # breaks (the quicgrace adaptation for 1.14.7 was one). Gate on them
+      # before anything is pushed; the full Release build stays the final
+      # check, same as for a hand-made bump.
+      - name: Sanity build
+        if: steps.target.outputs.exists == 'false'
+        run: |
+          set -euo pipefail
+          go build ./core/... ./util/...
+          go test ./util/
+
+      - name: Commit the bump and tag it
+        if: steps.target.outputs.exists == 'false'
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet -- go.mod go.sum; then
+            echo "go.mod already pins sing-box v${{ steps.target.outputs.version }}; tagging HEAD as-is."
+          else
+            git add go.mod go.sum
+            git commit -m "Bump sing-box to v${{ steps.target.outputs.version }}"
+            git push origin main
+          fi
+          git tag "core-v${{ steps.target.outputs.version }}"
+          git push origin "core-v${{ steps.target.outputs.version }}"
+          echo "Tagged core-v${{ steps.target.outputs.version }} — the Release workflow now builds it."
