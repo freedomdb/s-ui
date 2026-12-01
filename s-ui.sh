@@ -83,7 +83,7 @@ before_show_menu() {
 }
 
 install() {
-    bash <(curl -Ls https://raw.githubusercontent.com/alireza0/s-ui/main/install.sh)
+    bash <(curl -Ls https://raw.githubusercontent.com/freedomdb/s-ui/main/install.sh)
     if [[ $? == 0 ]]; then
         if [[ $# == 0 ]]; then
             start
@@ -102,7 +102,7 @@ update() {
         fi
         return 0
     fi
-    bash <(curl -Ls https://raw.githubusercontent.com/alireza0/s-ui/main/install.sh)
+    bash <(curl -Ls https://raw.githubusercontent.com/freedomdb/s-ui/main/install.sh)
     if [[ $? == 0 ]]; then
         LOGI "Update is complete, Panel has automatically restarted "
         exit 0
@@ -118,7 +118,7 @@ custom_version() {
     exit 1
     fi
 
-    download_link="https://raw.githubusercontent.com/alireza0/s-ui/main/install.sh"
+    download_link="https://raw.githubusercontent.com/freedomdb/s-ui/main/install.sh"
 
     install_command="bash <(curl -Ls $download_link) $panel_version"
 
@@ -320,10 +320,22 @@ show_log() {
     fi
 }
 
+upgrade_singbox_core() {
+    if [[ -x /usr/local/s-ui/upgrade-singbox.sh ]]; then
+        echo -e "${yellow}Upgrade the sing-box core only; the panel version stays untouched${plain}"
+        echo -e "Press Enter for the latest stable, or type a version, e.g. 1.14.7"
+        read -rp "sing-box version [latest]: " sbver
+        /usr/local/s-ui/upgrade-singbox.sh "${sbver:-latest}"
+    else
+        LOGE "Not found: /usr/local/s-ui/upgrade-singbox.sh"
+    fi
+    confirm_restart
+}
+
 update_shell() {
     # Certificate verification stays on: this file is about to be installed as
     # /usr/bin/s-ui and run as root.
-    wget -O /usr/bin/s-ui -N https://github.com/alireza0/s-ui/raw/main/s-ui.sh
+    wget -O /usr/bin/s-ui -N https://github.com/freedomdb/s-ui/raw/main/s-ui.sh
     if [[ $? != 0 ]]; then
         echo ""
         LOGE "Failed to download script, Please check whether the machine can connect Github"
@@ -930,10 +942,11 @@ show_menu() {
   ${green}18.${plain} Enable or Disable BBR
   ${green}19.${plain} SSL Certificate Management
   ${green}20.${plain} Cloudflare SSL Certificate
+  ${green}21.${plain} Upgrade sing-box core only
 ————————————————————————————————
  "
     show_status s-ui
-    echo && read -p "Please enter your selection [0-20]: " num
+    echo && read -p "Please enter your selection [0-21]: " num
 
     case "${num}" in
     0)
@@ -999,8 +1012,11 @@ show_menu() {
     20)
         ssl_cert_issue_CF
         ;;
+    21)
+        check_install && upgrade_singbox_core
+        ;;
     *)
-        LOGE "Please enter the correct number [0-20]"
+        LOGE "Please enter the correct number [0-21]"
         ;;
     esac
 }

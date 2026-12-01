@@ -67,6 +67,13 @@ Full documentation lives in the [Wiki](https://github.com/alireza0/s-ui/wiki):
 ## Install & Upgrade to Latest Version
 
 ### Linux/macOS
+
+**Install from this fork:**
+```sh
+bash <(curl -Ls https://raw.githubusercontent.com/freedomdb/s-ui/main/install.sh)
+```
+
+Install from the source repository (alireza0/s-ui):
 ```sh
 bash <(curl -Ls https://raw.githubusercontent.com/alireza0/s-ui/master/install.sh)
 ```
