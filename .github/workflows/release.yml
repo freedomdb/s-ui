@@ -271,6 +271,7 @@ jobs:
           cp sui s-ui/
           cp s-ui.service s-ui/
           cp s-ui.sh s-ui/
+          cp upgrade-singbox.sh s-ui/
 
       # Only main saves: a tag's cache is scoped to that tag and no later run
       # could read it.
