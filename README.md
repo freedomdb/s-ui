@@ -102,6 +102,17 @@ Manage the service with OpenRC: `rc-service s-ui start|stop|restart` and `rc-upd
 3. Run `install-windows.bat` as Administrator
 4. Follow the installation wizard
 
+### Build from source
+
+```sh
+git clone https://github.com/freedomdb/s-ui
+cd s-ui
+git submodule update --init --recursive
+./build.sh
+```
+
+This builds the frontend and the backend and produces the `sui` binary in the repository root. See [Manual run](#manual-run--contribution-) below for the full build-and-run walkthrough.
+
 ## Manual installation
 
 ### Linux/macOS
