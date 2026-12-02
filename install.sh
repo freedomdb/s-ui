@@ -552,7 +552,15 @@ install_s-ui() {
     local sums="$workdir/SHA256SUMS"
 
     if [ $# == 0 ]; then
-        last_version=$(curl -Ls "https://api.github.com/repos/freedomdb/s-ui/releases/latest" | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/')
+        # Every release here is a prerelease, so the GitHub API's /latest
+        # endpoint returns 404 for this repo. Resolve the version from the
+        # releases Atom feed instead (no API, no rate limit), preferring the
+        # newest core-v* package, which is this fork's release series.
+        feed=$(curl -Ls "https://github.com/freedomdb/s-ui/releases.atom")
+        last_version=$(printf '%s' "$feed" | grep -o 'releases/tag/core-v[^"]*' | head -n 1 | sed 's|releases/tag/||')
+        if [[ ! -n "$last_version" ]]; then
+            last_version=$(printf '%s' "$feed" | grep -o 'releases/tag/[^"]*' | head -n 1 | sed 's|releases/tag/||')
+        fi
         if [[ ! -n "$last_version" ]]; then
             echo -e "${red}$(t fetch_fail)${plain}"
             exit 1
