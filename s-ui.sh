@@ -78,6 +78,20 @@ confirm_restart() {
     fi
 }
 
+# wait_status polls the service for up to ten seconds until check_status
+# returns the wanted code (0 running, 1 stopped). A single look after two
+# seconds reported a failure for a service that was only slow to come up.
+wait_status() {
+    for _ in 1 2 3 4 5; do
+        sleep 2
+        check_status "$1"
+        if [[ $? == "$2" ]]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
 before_show_menu() {
     echo && echo -n -e "${yellow}Press enter to return to the main menu: ${plain}" && read temp
     show_menu
@@ -224,22 +238,32 @@ reset_setting() {
 
 set_setting() {
     echo -e "Enter the ${yellow}panel port${plain} (leave blank for existing/default value):"
-    read config_port
+    read -r config_port
     echo -e "Enter the ${yellow}panel path${plain} (leave blank for existing/default value):"
-    read config_path
+    read -r config_path
+    echo -e "Enter the ${yellow}panel domain${plain} (leave blank for existing/default value):"
+    read -r config_domain
+    echo -e "Enter the ${yellow}panel cert file path${plain} (leave blank for existing/default value):"
+    read -r config_certFile
+    echo -e "Enter the ${yellow}panel key file path${plain} (leave blank for existing/default value):"
+    read -r config_keyFile
 
     echo -e "Enter the ${yellow}subscription port${plain} (leave blank for existing/default value):"
-    read config_subPort
-    echo -e "Enter the ${yellow}subscription path${plain} (leave blank for existing/default value):" 
-    read config_subPath
+    read -r config_subPort
+    echo -e "Enter the ${yellow}subscription path${plain} (leave blank for existing/default value):"
+    read -r config_subPath
 
     echo -e "${yellow}Initializing, please wait...${plain}"
-    params=""
-    [ -z "$config_port" ] || params="$params -port $config_port"
-    [ -z "$config_path" ] || params="$params -path $config_path"
-    [ -z "$config_subPort" ] || params="$params -subPort $config_subPort"
-    [ -z "$config_subPath" ] || params="$params -subPath $config_subPath"
-    /usr/local/s-ui/sui setting ${params}
+    # An array, not a string: a path with spaces must stay one argument.
+    params=()
+    [ -z "$config_port" ] || params+=(-port "$config_port")
+    [ -z "$config_path" ] || params+=(-path "$config_path")
+    [ -z "$config_domain" ] || params+=(-domain "$config_domain")
+    [ -z "$config_certFile" ] || params+=(-certFile "$config_certFile")
+    [ -z "$config_keyFile" ] || params+=(-keyFile "$config_keyFile")
+    [ -z "$config_subPort" ] || params+=(-subPort "$config_subPort")
+    [ -z "$config_subPath" ] || params+=(-subPath "$config_subPath")
+    /usr/local/s-ui/sui setting "${params[@]}"
     before_show_menu
 }
 
@@ -266,12 +290,10 @@ start() {
         LOGI -e "${1} is running, No need to start again, If you need to restart, please select restart"
     else
         svc_start $1
-        sleep 2
-        check_status $1
-        if [[ $? == 0 ]]; then
+        if wait_status $1 0; then
             LOGI "${1} Started Successfully"
         else
-            LOGE "Failed to start ${1}, Probably because it takes longer than two seconds to start, Please check the log information later"
+            LOGE "Failed to start ${1} within 10 seconds, Please check the log information later"
         fi
     fi
 
@@ -287,12 +309,10 @@ stop() {
         LOGI "${1} stopped, No need to stop again!"
     else
         svc_stop $1
-        sleep 2
-        check_status $1
-        if [[ $? == 1 ]]; then
+        if wait_status $1 1; then
             LOGI "${1} stopped successfully"
         else
-            LOGE "Failed to stop ${1}, Probably because the stop time exceeds two seconds, Please check the log information later"
+            LOGE "Failed to stop ${1} within 10 seconds, Please check the log information later"
         fi
     fi
 
@@ -304,21 +324,10 @@ stop() {
 restart() {
     local svc="${1:-s-ui}"
     svc_restart "${svc}"
-    # Poll for up to ten seconds: a single check at two seconds cries
-    # failure on services that are merely slow to come up.
-    local ok=1
-    for _ in 1 2 3 4 5; do
-        sleep 2
-        check_status "${svc}"
-        if [[ $? == 0 ]]; then
-            ok=0
-            break
-        fi
-    done
-    if [[ $ok == 0 ]]; then
+    if wait_status "${svc}" 0; then
         LOGI "${svc} Restarted successfully"
     else
-        LOGE "Failed to restart ${svc} after 10 seconds, Please check the log information later"
+        LOGE "Failed to restart ${svc} within 10 seconds, Please check the log information later"
     fi
     if [[ $# == 1 ]]; then
         before_show_menu
